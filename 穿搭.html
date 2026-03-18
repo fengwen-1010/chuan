@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>智能天气</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    body {
+      background: #000;
+      color: #fff;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+    .page {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.6s ease;
+    }
+    #home {
+      background: linear-gradient(135deg, #1a1a2e, #16213e);
+      z-index: 10;
+    }
+    #weather {
+      z-index: 1;
+      opacity: 0;
+      pointer-events: none;
+      background-size: cover;
+      background-position: center;
+      padding: 20px;
+    }
+    #weather.active {
+      opacity: 1;
+      pointer-events: all;
+    }
+    #home.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .enter-btn {
+      padding: 18px 50px;
+      font-size: 20px;
+      border: none;
+      border-radius: 50px;
+      background: rgba(255,255,255,0.15);
+      color: #fff;
+      backdrop-filter: blur(10px);
+      cursor: pointer;
+      transition: all 0.3s;
+      border: 1px solid rgba(255,255,255,0.2);
+    }
+    .enter-btn:hover {
+      background: rgba(255,255,255,0.25);
+      transform: scale(1.05);
+    }
+    .glass {
+      background: rgba(0,0,0,0.35);
+      backdrop-filter: blur(12px);
+      border-radius: 20px;
+      padding: 25px;
+      border: 1px solid rgba(255,255,255,0.1);
+      margin-bottom: 16px;
+    }
+    .title {
+      font-size: 28px;
+      margin-bottom: 10px;
+    }
+    .time {
+      font-size: 16px;
+      opacity: 0.8;
+      margin-bottom: 20px;
+    }
+    .temp {
+      font-size: 60px;
+      font-weight: 300;
+    }
+    .info {
+      display: flex;
+      gap: 16px;
+      margin-top: 16px;
+    }
+    .info span {
+      background: rgba(255,255,255,0.1);
+      padding: 8px 12px;
+      border-radius: 12px;
+    }
+    .search {
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 12px;
+      border: none;
+      background: rgba(255,255,255,0.15);
+      color: #fff;
+      font-size: 16px;
+      margin-bottom: 16px;
+    }
+    .search::placeholder {
+      color: rgba(255,255,255,0.6);
+    }
+    .hourly {
+      display: flex;
+      gap: 12px;
+      overflow-x: auto;
+      padding: 10px 0;
+    }
+    .hour {
+      min-width: 70px;
+      text-align: center;
+      background: rgba(255,255,255,0.1);
+      padding: 12px 8px;
+      border-radius: 12px;
+    }
+    .suggest {
+      font-size: 16px;
+      line-height: 1.6;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 首页 -->
+  <div id="home" class="page">
+    <button class="enter-btn" onclick="enterWeather()">进入天气</button>
+  </div>
+
+  <!-- 天气页 -->
+  <div id="weather" class="page">
+    <div style="width: 100%; max-width: 450px; margin: auto;">
+      <input type="text" class="search" id="city" placeholder="输入城市搜索" />
+      <div class="glass">
+        <div class="title" id="location">定位中...</div>
+        <div class="time" id="datetime"></div>
+        <div class="temp" id="temp">--°C</div>
+        <div id="desc"></div>
+        <div class="info">
+          <span id="humidity">湿度 --</span>
+          <span id="wind">风速 --</span>
+          <span id="pressure">气压 --</span>
+        </div>
+      </div>
+
+      <div class="glass">
+        <div style="margin-bottom: 10px; font-size: 18px;">24小时预报</div>
+        <div class="hourly" id="hourly"></div>
+      </div>
+
+      <div class="glass">
+        <div style="margin-bottom: 10px; font-size: 18px;">智能穿搭建议</div>
+        <div class="suggest" id="suggest"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ==============================================
+    // 👇 在这里换成你自己的 OpenWeatherMap API Key
+    // ==============================================
+    const API_KEY = "b2c292930c2a8577e9c758d8c094f465";
+
+    let isDay = true;
+
+    function enterWeather() {
+      document.getElementById("home").classList.add("hidden");
+      document.getElementById("weather").classList.add("active");
+      startWeather();
+    }
+
+    function startWeather() {
+      updateDateTime();
+      setInterval(updateDateTime, 1000);
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(pos => {
+          fetchWeatherByCoords(pos.coords.latitude, pos.coords.longitude);
+        }, () => {
+          fetchWeatherByCity("Beijing");
+        });
+      } else {
+        fetchWeatherByCity("Beijing");
+      }
+
+      document.getElementById("city").addEventListener("keypress", e => {
+        if (e.key === "Enter") fetchWeatherByCity(e.target.value.trim());
+      });
+    }
+
+    function updateDateTime() {
+      const now = new Date();
+      document.getElementById("datetime").innerText = now.toLocaleString("zh-CN");
+      const hour = now.getHours();
+      isDay = hour > 6 && hour < 19;
+    }
+
+    async function fetchWeatherByCoords(lat, lon) {
+      const u = `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${API_KEY}&units=metric&lang=zh_cn`;
+      const r = await fetch(u);
+      const d = await r.json();
+      render(d);
+      fetchHourly(d.coord.lat, d.coord.lon);
+    }
+
+    async function fetchWeatherByCity(city) {
+      const u = `https://api.openweathermap.org/data/2.5/weather?q=${city}&appid=${API_KEY}&units=metric&lang=zh_cn`;
+      const r = await fetch(u);
+      if (!r.ok) return alert("城市未找到");
+      const d = await r.json();
+      render(d);
+      fetchHourly(d.coord.lat, d.coord.lon);
+    }
+
+    async function fetchHourly(lat, lon) {
+      const u = `https://api.openweathermap.org/data/2.5/forecast?lat=${lat}&lon=${lon}&appid=${API_KEY}&units=metric&lang=zh_cn`;
+      const r = await fetch(u);
+      const d = await r.json();
+      const wrap = document.getElementById("hourly");
+      wrap.innerHTML = "";
+      for (let i = 0; i < 24; i++) {
+        const item = d.list[i];
+        const h = new Date(item.dt_txt).getHours();
+        wrap.innerHTML += `
+          <div class="hour">
+            <div>${h}:00</div>
+            <div>${Math.round(item.main.temp)}°</div>
+          </div>
+        `;
+      }
+    }
+
+    function render(d) {
+      document.getElementById("location").innerText = d.name;
+      document.getElementById("temp").innerText = Math.round(d.main.temp) + "°C";
+      document.getElementById("desc").innerText = d.weather[0].description;
+      document.getElementById("humidity").innerText = "湿度 " + d.main.humidity + "%";
+      document.getElementById("wind").innerText = "风速 " + d.wind.speed + "m/s";
+      document.getElementById("pressure").innerText = "气压 " + d.main.pressure + "hPa";
+      setBg(d.weather[0].main);
+      setSuggest(d.main.temp, d.weather[0].main);
+    }
+
+    function setBg(main) {
+      const el = document.getElementById("weather");
+      if (!isDay) {
+        el.style.backgroundImage = "url('https://picsum.photos/id/15/1920/1080')";
+        return;
+      }
+      if (main.includes("Clear")) el.style.backgroundImage = "url('https://picsum.photos/id/164/1920/1080')";
+      else if (main.includes("Cloud")) el.style.backgroundImage = "url('https://picsum.photos/id/110/1920/1080')";
+      else if (main.includes("Rain")) el.style.backgroundImage = "url('https://picsum.photos/id/175/1920/1080')";
+      else if (main.includes("Snow")) el.style.backgroundImage = "url('https://picsum.photos/id/29/1920/1080')";
+      else el.style.backgroundImage = "url('https://picsum.photos/id/119/1920/1080')";
+    }
+
+    function setSuggest(t, main) {
+      let s = "";
+      if (t < 0) s = "🥶 极冷，羽绒服、帽子、围巾、手套全副武装";
+      else if (t < 10) s = "🧥 较冷，建议穿厚外套+毛衣";
+      else if (t < 18) s = "🧥 微凉，风衣或薄大衣";
+      else if (t < 24) s = "👕 舒适，长袖/卫衣均可";
+      else if (t < 28) s = "☀️ 偏热，短袖+薄外套";
+      else s = "🔥 炎热，短袖短裤，注意防晒";
+      if (main.includes("Rain")) s += " | 🌧 带伞，防雨外套";
+      if (main.includes("Snow")) s += " | ❄️ 雪地靴，防滑保暖";
+      document.getElementById("suggest").innerText = s;
+    }
+  </script>
+</body>
+</html>
